@@ -1,33 +1,33 @@
-const createEvents = (io) => {
-  const orderNew = (restaurantId, sessionId, order) => {
-    io.to(`restaurant:${restaurantId}`).to(`session:${sessionId}`).emit('order:new', order);
-  };
+function createEvents(io) {
+  const orderEvent = (event, order) => {
+    let target = io.to(`restaurant:${order.restaurantId}`)
+    if (order.sessionId) target = target.to(`session:${order.sessionId}`)
+    target.emit(event, order)
+  }
 
-  const orderUpdated = (restaurantId, sessionId, order) => {
-    io.to(`restaurant:${restaurantId}`).to(`session:${sessionId}`).emit('order:updated', order);
-  };
+  const serviceEvent = (event, request) => {
+    io.to(`restaurant:${request.restaurantId}`)
+      .to(`table:${request.tableId}`).emit(event, request)
+  }
 
-  const tableClosed = (restaurantId, sessionId, table) => {
-    io.to(`restaurant:${restaurantId}`).to(`session:${sessionId}`).emit('table:closed', table);
-  };
+  const menuEvent = (event, restaurantId, change) => {
+    io.to(`restaurant:${restaurantId}`)
+      .to(`menu:${restaurantId}`).emit(event, change)
+  }
 
-  const serviceRequest = (restaurantId, sessionId, request) => {
-    io.to(`restaurant:${restaurantId}`).to(`session:${sessionId}`).emit('service:request', request);
-  };
+  return {
+    orderNew: order => orderEvent('order:new', order),
+    orderUpdated: order => orderEvent('order:updated', order),
+    serviceRequest: request => serviceEvent('service:request', request),
+    serviceAck: request => serviceEvent('service:ack', request),
+    menuUpdated: (restaurantId, change) => menuEvent('menu:updated', restaurantId, change),
+    menuSoldout: item => menuEvent('menu:soldout', item.restaurantId, item),
+    tableClosed: (restaurantId, tableId, closedCount) => {
+      io.to(`restaurant:${restaurantId}`).to(`table:${tableId}`)
+        .emit('table:closed', {tableId, status: 'available', closedCount})
+      io.in(`table:${tableId}`).disconnectSockets(true)
+    }
+  }
+}
 
-  const serviceAck = (restaurantId, sessionId, request) => {
-    io.to(`restaurant:${restaurantId}`).to(`session:${sessionId}`).emit('service:ack', request);
-  };
-
-  const menuSoldout = (restaurantId, item) => {
-    io.to(`restaurant:${restaurantId}`).emit('menu:soldout', item);
-  };
-
-  const menuUpdated = (restaurantId, menu) => {
-    io.to(`restaurant:${restaurantId}`).emit('menu:updated', menu);
-  };
-
-  return {orderNew, orderUpdated, tableClosed, serviceRequest, serviceAck, menuSoldout, menuUpdated};
-};
-
-export default createEvents;
+export default createEvents

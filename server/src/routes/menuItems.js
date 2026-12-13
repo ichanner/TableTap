@@ -1,67 +1,92 @@
-import {Router} from 'express';
-import multer from 'multer';
+import {Router} from 'express'
+import multer from 'multer'
 import {
   createMenuItem,
   deleteMenuItem,
   getMenuItemById,
   updateMenuItem
-} from '../data/menu.js';
-import {requireRole} from '../middleware/auth.js';
-import {processMenuItemImage} from '../utils/imageProcessor.js';
-import {BadInputError, ForbiddenError} from '../utils/validation.js';
+} from '../data/menu.js'
+import {requireRole} from '../middleware/auth.js'
+import {processMenuItemImage} from '../utils/imageProcessor.js'
+import {BadInputError, ForbiddenError} from '../utils/validation.js'
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {fileSize: 5 * 1024 * 1024},
   fileFilter: (req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
-      return cb(new BadInputError('Only JPEG, PNG, and WebP images are allowed'));
+      return cb(new BadInputError('Only JPEG, PNG, and WebP images are allowed'))
     }
-    return cb(null, true);
+    return cb(null, true)
   }
-});
+})
 
-const router = Router();
+const router = Router()
 
 router.post('/', requireRole('manager'), async (req, res, next) => {
   try {
     const item = await createMenuItem({
       ...(req.body ?? {}),
       restaurantId: req.session.user.restaurantId
-    });
-    res.status(201).json({item});
-  } catch (error) {
-    next(error);
+    })
+    req.app.get('events').menuUpdated(item.restaurantId, {entity: 'item', action: 'created', item})
+    res.status(201).json({item})
   }
-});
+  catch (error) {
+    next(error)
+  }
+})
 
 router.patch('/:id', requireRole('manager'), async (req, res, next) => {
   try {
-    const existing = await getMenuItemById(req.params.id);
+    const existing = await getMenuItemById(req.params.id)
     if (existing.restaurantId !== req.session.user.restaurantId) {
-      throw new ForbiddenError('Menu item belongs to another restaurant');
+      throw new ForbiddenError('Menu item belongs to another restaurant')
     }
-    const item = await updateMenuItem(req.params.id, req.body ?? {});
-    res.json({item});
-  } catch (error) {
-    next(error);
+    const item = await updateMenuItem(req.params.id, req.body ?? {})
+    req.app.get('events').menuUpdated(item.restaurantId, {entity: 'item', action: 'updated', item})
+    if (existing.isAvailable !== item.isAvailable) req.app.get('events').menuSoldout(item)
+    res.json({item})
   }
-});
+  catch (error) {
+    next(error)
+  }
+})
+
+router.patch('/:id/availability', requireRole('kitchen', 'manager'), async (req, res, next) => {
+  try {
+    const existing = await getMenuItemById(req.params.id)
+    if (existing.restaurantId !== req.session.user.restaurantId) {
+      throw new ForbiddenError('Menu item belongs to another restaurant')
+    }
+    if (typeof req.body?.isAvailable !== 'boolean') {
+      throw new BadInputError('isAvailable must be a boolean')
+    }
+    const item = await updateMenuItem(req.params.id, {isAvailable: req.body.isAvailable})
+    req.app.get('events').menuSoldout(item)
+    res.json({item})
+  }
+  catch (error) {
+    next(error)
+  }
+})
 
 router.delete('/:id', requireRole('manager'), async (req, res, next) => {
   try {
-    const existing = await getMenuItemById(req.params.id);
+    const existing = await getMenuItemById(req.params.id)
     if (existing.restaurantId !== req.session.user.restaurantId) {
-      throw new ForbiddenError('Menu item belongs to another restaurant');
+      throw new ForbiddenError('Menu item belongs to another restaurant')
     }
-    const result = await deleteMenuItem(req.params.id);
-    res.json(result);
-  } catch (error) {
-    next(error);
+    const result = await deleteMenuItem(req.params.id)
+    req.app.get('events').menuUpdated(existing.restaurantId, {entity: 'item', action: 'deleted', id: existing._id})
+    res.json(result)
   }
-});
+  catch (error) {
+    next(error)
+  }
+})
 
 router.post(
   '/:id/image',
@@ -69,20 +94,22 @@ router.post(
   upload.single('image'),
   async (req, res, next) => {
     try {
-      const existing = await getMenuItemById(req.params.id);
+      const existing = await getMenuItemById(req.params.id)
       if (existing.restaurantId !== req.session.user.restaurantId) {
-        throw new ForbiddenError('Menu item belongs to another restaurant');
+        throw new ForbiddenError('Menu item belongs to another restaurant')
       }
       if (!req.file?.buffer) {
-        throw new BadInputError('Image file is required');
+        throw new BadInputError('Image file is required')
       }
-      const imageUrls = await processMenuItemImage(req.file.buffer, existing._id);
-      const item = await updateMenuItem(existing._id, {imageUrls});
-      res.json({item});
-    } catch (error) {
-      next(error);
+      const imageUrls = await processMenuItemImage(req.file.buffer, existing._id)
+      const item = await updateMenuItem(existing._id, {imageUrls})
+      req.app.get('events').menuUpdated(item.restaurantId, {entity: 'item', action: 'updated', item})
+      res.json({item})
+    }
+    catch (error) {
+      next(error)
     }
   }
-);
+)
 
-export default router;
+export default router

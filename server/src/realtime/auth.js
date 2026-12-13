@@ -1,58 +1,47 @@
-const validId = id => typeof id === 'string' && id.trim().length > 0
+import {getUserById, STAFF_ROLES} from '../data/users.js'
+import {readTableContext} from './diner.js'
 
-const socketAuth = ({ getStaff, verifyDinerToken } = {}) => {
-  return async (socket, next) => {
-    try {
-      const { type, token } = socket.handshake.auth
+async function socketAuth(socket, next) {
+  try {
+    const req = socket.request
+    const {type, token} = socket.handshake.auth
+    const expires = new Date(req.session?.cookie?.expires).getTime()
+    if (!Number.isFinite(expires) || expires <= Date.now()) {
+      return next(new Error('Unauthorized'))
+    }
 
-      if (type === 'staff') {
-        if (typeof getStaff !== 'function') {
-          return next(new Error('Unauthorized'))
-        }
-
-        const staff = await getStaff(socket.request)
-        if (
-          !staff || !validId(staff.userId) || !validId(staff.restaurantId) ||
-          !['manager', 'kitchen', 'server'].includes(staff.role)
-        ) {
-          return next(new Error('Unauthorized'))
-        }
-
-        socket.data.staff = {
-          userId: staff.userId,
-          restaurantId: staff.restaurantId,
-          role: staff.role
-        }
-        await socket.join(`restaurant:${staff.restaurantId}`)
-      }
-      else if (type === 'diner') {
-        if (typeof verifyDinerToken !== 'function') {
-          return next(new Error('Unauthorized'))
-        }
-        if (typeof token !== 'string' || !token.trim()) {
-          return next(new Error('Unauthorized'))
-        }
-
-        const diner = await verifyDinerToken(token, socket.request)
-        if (!diner || !validId(diner.sessionId) || !validId(diner.restaurantId)) {
-          return next(new Error('Unauthorized'))
-        }
-
-        socket.data.diner = {
-          sessionId: diner.sessionId,
-          restaurantId: diner.restaurantId
-        }
-        await socket.join(`session:${diner.sessionId}`)
-      }
-      else {
+    if (type === 'staff') {
+      const saved = req.session.user
+      if (!saved?._id) return next(new Error('Unauthorized'))
+      const user = await getUserById(saved._id)
+      if (!user.isActive || !STAFF_ROLES.includes(user.role) ||
+          user.restaurantId !== saved.restaurantId) {
         return next(new Error('Unauthorized'))
       }
+      socket.data.staff = user
+      await socket.join(`restaurant:${user.restaurantId}`)
+      await socket.join(`user:${user._id}`)
+    }
+    else if (type === 'diner') {
+      const {restaurantId, tableId} = await readTableContext(token)
+      const diner = req.session.diners?.[tableId]
+      if (!diner?.sessionId || diner.restaurantId !== restaurantId) {
+        return next(new Error('Unauthorized'))
+      }
+      socket.data.diner = {...diner, tableId}
+      await socket.join(`session:${diner.sessionId}`)
+      await socket.join(`table:${tableId}`)
+      await socket.join(`menu:${restaurantId}`)
+    }
+    else {
+      return next(new Error('Unauthorized'))
+    }
 
-      next()
-    }
-    catch {
-      next(new Error('Unauthorized'))
-    }
+    await socket.join(`auth:${req.sessionID}`)
+    next()
+  }
+  catch {
+    next(new Error('Unauthorized'))
   }
 }
 
