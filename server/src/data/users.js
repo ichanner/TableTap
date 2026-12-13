@@ -4,6 +4,7 @@ import {
   BadInputError,
   NotFoundError,
   UnauthorizedError,
+  checkBoolean,
   checkEmail,
   checkEnum,
   checkId,
@@ -21,6 +22,7 @@ export const sanitizeUser = (doc) => {
     name: doc.name,
     email: doc.email,
     role: doc.role,
+    isActive: doc.isActive !== false,
     createdAt: doc.createdAt
   };
 };
@@ -45,6 +47,7 @@ export const createUser = async ({restaurantId, name, email, password, role}) =>
     email: cleanEmail,
     passwordHash,
     role: cleanRole,
+    isActive: true,
     createdAt: new Date()
   };
 
@@ -87,6 +90,39 @@ export const verifyUserCredentials = async (email, password) => {
   if (!match) {
     throw new UnauthorizedError('Invalid email or password');
   }
+  if (doc.isActive === false) {
+    throw new UnauthorizedError('This account has been disabled');
+  }
 
   return sanitizeUser(doc);
+};
+
+export const updateUserRole = async (userId, role) => {
+  const objId = checkId(String(userId), 'userId');
+  const cleanRole = checkEnum(role, STAFF_ROLES, 'role');
+  const col = await users();
+  const updated = await col.findOneAndUpdate(
+    {_id: objId},
+    {$set: {role: cleanRole}},
+    {returnDocument: 'after'}
+  );
+  if (!updated) {
+    throw new NotFoundError('User not found');
+  }
+  return sanitizeUser(updated);
+};
+
+export const setUserActive = async (userId, isActive) => {
+  const objId = checkId(String(userId), 'userId');
+  const active = checkBoolean(isActive, 'isActive');
+  const col = await users();
+  const updated = await col.findOneAndUpdate(
+    {_id: objId},
+    {$set: {isActive: active}},
+    {returnDocument: 'after'}
+  );
+  if (!updated) {
+    throw new NotFoundError('User not found');
+  }
+  return sanitizeUser(updated);
 };

@@ -1,0 +1,83 @@
+import {Router} from 'express';
+import QRCode from 'qrcode';
+import {config} from '../config/settings.js';
+import {closeTableOrders} from '../data/orders.js';
+import {
+  createTable,
+  deleteTable,
+  getTableById,
+  getTablesByRestaurant
+} from '../data/tables.js';
+import {requireRole} from '../middleware/auth.js';
+import {ForbiddenError} from '../utils/validation.js';
+
+const router = Router();
+
+router.get('/', requireRole('manager', 'server'), async (req, res, next) => {
+  try {
+    const tables = await getTablesByRestaurant(req.session.user.restaurantId);
+    res.json({tables});
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/', requireRole('manager'), async (req, res, next) => {
+  try {
+    const table = await createTable({
+      restaurantId: req.session.user.restaurantId,
+      tableNumber: req.body?.tableNumber,
+      capacity: req.body?.capacity
+    });
+    res.status(201).json({table});
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/:id/qr.png', requireRole('manager'), async (req, res, next) => {
+  try {
+    const table = await getTableById(req.params.id);
+    if (table.restaurantId !== req.session.user.restaurantId) {
+      throw new ForbiddenError('Table belongs to another restaurant');
+    }
+    const url = `${config.publicWebUrl}/t/${table.token}`;
+    const pngBuffer = await QRCode.toBuffer(url, {type: 'png', width: 320, margin: 2});
+    res.set('Content-Type', 'image/png');
+    res.send(pngBuffer);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/:id', requireRole('manager'), async (req, res, next) => {
+  try {
+    const table = await getTableById(req.params.id);
+    if (table.restaurantId !== req.session.user.restaurantId) {
+      throw new ForbiddenError('Table belongs to another restaurant');
+    }
+    const result = await deleteTable(req.params.id);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/:id/close', requireRole('server', 'manager'), async (req, res, next) => {
+  try {
+    const table = await getTableById(req.params.id);
+    if (table.restaurantId !== req.session.user.restaurantId) {
+      throw new ForbiddenError('Table belongs to another restaurant');
+    }
+    const {closedCount} = await closeTableOrders(req.params.id);
+    res.json({
+      tableId: table._id,
+      status: 'available',
+      closedCount
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;

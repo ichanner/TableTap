@@ -1,32 +1,39 @@
-import {Router} from 'express'
-import {orders, serviceRequests} from '../config/mongoCollections.js'
-import {getTablesByRestaurant} from '../data/tables.js'
-import {requireRole} from '../middleware/auth.js'
-import {checkId} from '../utils/validation.js'
+import {Router} from 'express';
+import {getOpenOrdersByRestaurant} from '../data/orders.js';
+import {getOpenServiceRequests} from '../data/serviceRequests.js';
+import {getTablesByRestaurant} from '../data/tables.js';
+import {requireRole} from '../middleware/auth.js';
 
-const router = Router()
+const router = Router();
 
-router.get('/', requireRole('manager', 'server'), async (req, res, next) => {
+router.get('/', requireRole('server', 'manager'), async (req, res, next) => {
   try {
-    const restaurantId = checkId(req.session.user.restaurantId, 'restaurantId')
-    const orderCollection = await orders()
-    const requestCollection = await serviceRequests()
-
+    const restaurantId = req.session.user.restaurantId;
     const [tables, openOrders, requests] = await Promise.all([
-      getTablesByRestaurant(restaurantId.toString()),
-      orderCollection.find({
-        restaurantId,
-        status: {$in: ['received', 'preparing', 'ready']}
-      }).sort({createdAt: 1, _id: 1}).toArray(),
-      requestCollection.find({restaurantId, status: 'pending'})
-        .sort({createdAt: 1, _id: 1}).toArray()
-    ])
+      getTablesByRestaurant(restaurantId),
+      getOpenOrdersByRestaurant(restaurantId),
+      getOpenServiceRequests(restaurantId)
+    ]);
 
-    res.json({tables, orders: openOrders, serviceRequests: requests})
-  }
-  catch (error) {
-    next(error)
-  }
-})
+    const ordersByTable = new Map();
+    for (const order of openOrders) {
+      const list = ordersByTable.get(order.tableId) || [];
+      list.push(order);
+      ordersByTable.set(order.tableId, list);
+    }
 
-export default router
+    const enrichedTables = tables.map((table) => ({
+      ...table,
+      openOrders: ordersByTable.get(table._id) || []
+    }));
+
+    res.json({
+      tables: enrichedTables,
+      requests
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;

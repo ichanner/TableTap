@@ -88,6 +88,16 @@ export const createCategory = async ({restaurantId, name, sortOrder = 0}) => {
   return serializeCategory({_id: result.insertedId, ...newCategory});
 };
 
+export const getCategoryById = async (categoryId) => {
+  const catObjId = checkId(String(categoryId), 'categoryId');
+  const col = await categories();
+  const doc = await col.findOne({_id: catObjId});
+  if (!doc) {
+    throw new NotFoundError('Category not found');
+  }
+  return serializeCategory(doc);
+};
+
 export const updateCategory = async (categoryId, {name, sortOrder}) => {
   const catObjId = checkId(String(categoryId), 'categoryId');
   const updates = {};

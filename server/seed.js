@@ -1,3 +1,4 @@
+import {ObjectId} from 'mongodb';
 import {closeConnection, dbConnection} from './src/config/mongoConnection.js';
 import {
   categories,
@@ -8,7 +9,7 @@ import {
   tables,
   users
 } from './src/config/mongoCollections.js';
-import {closeRedis, connectRedis} from './src/config/redisConnection.js';
+import {cacheDel, closeRedis, connectRedis} from './src/config/redisConnection.js';
 import {config} from './src/config/settings.js';
 import {createRestaurant} from './src/data/restaurants.js';
 import {createUser} from './src/data/users.js';
@@ -28,9 +29,75 @@ const clearCollections = async () => {
   await Promise.all(cols.map((col) => col.deleteMany({})));
 };
 
+const seedHistoricalOrders = async (restaurant, seededTables, seededItems) => {
+  const orderCol = await orders();
+  const now = new Date();
+  const peakHours = [12, 13, 18, 19, 20, 21];
+  const historicalDocs = [];
+
+  for (let daysAgo = 13; daysAgo >= 0; daysAgo--) {
+    const ordersForDay = 2 + (daysAgo % 2);
+    for (let j = 0; j < ordersForDay; j++) {
+      const table = seededTables[(daysAgo + j) % seededTables.length];
+      const itemA = seededItems[(daysAgo + j) % seededItems.length];
+      const itemB = seededItems[(daysAgo + j + 2) % seededItems.length];
+      const qtyA = 1 + ((daysAgo + j) % 2);
+      const qtyB = 1;
+
+      const createdAt = new Date(now);
+      createdAt.setUTCDate(now.getUTCDate() - daysAgo);
+      createdAt.setUTCHours(peakHours[(daysAgo + j) % peakHours.length], (j * 17) % 60, 0, 0);
+
+      historicalDocs.push({
+        restaurantId: ObjectId.createFromHexString(restaurant._id),
+        tableId: ObjectId.createFromHexString(table._id),
+        tableNumber: table.tableNumber,
+        sessionId: null,
+        status: 'closed',
+        totalCents: itemA.price * qtyA + itemB.price * qtyB,
+        items: [
+          {
+            _id: new ObjectId(),
+            menuItemId: ObjectId.createFromHexString(itemA._id),
+            name: itemA.name,
+            unitPriceCents: itemA.price,
+            quantity: qtyA,
+            modifiers: [],
+            notes: '',
+            status: 'served'
+          },
+          {
+            _id: new ObjectId(),
+            menuItemId: ObjectId.createFromHexString(itemB._id),
+            name: itemB.name,
+            unitPriceCents: itemB.price,
+            quantity: qtyB,
+            modifiers: [],
+            notes: '',
+            status: 'served'
+          }
+        ],
+        createdAt,
+        updatedAt: createdAt
+      });
+    }
+  }
+
+  if (historicalDocs.length > 0) {
+    await orderCol.insertMany(historicalDocs);
+  }
+  return historicalDocs.length;
+};
+
 const runSeed = async () => {
   await dbConnection();
   await connectRedis();
+
+  const existingCount = await (await restaurants()).countDocuments();
+  if (existingCount > 0 && process.env.SEED_FORCE !== '1') {
+    console.log('Database already seeded. Set SEED_FORCE=1 to wipe and reseed.');
+    return;
+  }
 
   console.log(`Seeding database "${config.databaseName}"...`);
   await clearCollections();
@@ -74,7 +141,7 @@ const runSeed = async () => {
     createCategory({restaurantId: restaurant._id, name: 'Drinks', sortOrder: 4})
   ]);
 
-  await Promise.all([
+  const seededItems = await Promise.all([
     createMenuItem({
       restaurantId: restaurant._id,
       categoryId: starters._id,
@@ -158,10 +225,13 @@ const runSeed = async () => {
     createTable({restaurantId: restaurant._id, tableNumber: 'T6', capacity: 6})
   ]);
 
-  // Warm the Redis menu cache
+  const historyCount = await seedHistoricalOrders(restaurant, seededTables, seededItems);
+
+  // Clear stale analytics caches and warm the Redis menu cache
+  await cacheDel(`analytics:${restaurant._id}:14`, `analytics:${restaurant._id}:7`, `analytics:${restaurant._id}:30`);
   await getFullMenu(restaurant._id);
 
-  console.log('Seed completed successfully.');
+  console.log(`Seed completed successfully (${historyCount} historical orders added).`);
   console.log(`Restaurant: ${restaurant.name} (${restaurant._id})`);
   console.log('Staff accounts (password: password123):');
   console.log('  manager@tabletap.dev (manager)');
