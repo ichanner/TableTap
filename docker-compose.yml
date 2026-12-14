@@ -61,9 +61,13 @@ services:
     volumes:
       - uploads_data:/app/public/uploads
 
-  # Uncomment once web/package.json and web/Dockerfile are added
+  # Uncomment once web/package.json lands (#10)
   # web:
-  #   build: ./web
+  #   build:
+  #     context: ./web
+  #     args:
+  #       NEXT_PUBLIC_API_URL: http://localhost:4000
+  #       NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
   #   ports:
   #     - "3000:3000"
   #   depends_on:
@@ -71,6 +75,7 @@ services:
   #   environment:
   #     NEXT_PUBLIC_API_URL: http://localhost:4000
   #     NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+  #     INTERNAL_API_URL: http://server:4000
 
 volumes:
   mongo_data:
