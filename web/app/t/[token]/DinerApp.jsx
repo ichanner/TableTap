@@ -1,0 +1,275 @@
+'use client'
+
+import {useCallback, useEffect, useReducer, useRef, useState} from 'react'
+import SocketProvider from '../../../components/SocketProvider'
+import ConnectionStatus from '../../../components/ConnectionStatus'
+import {useSocket, useSocketEvent, useSocketRefresh} from '../../../hooks/useSocket'
+import {api} from '../../../lib/api'
+import {
+  cartCount,
+  cartReducer,
+  cartTotal,
+  formatMoney,
+  newestFirst,
+  toOrderPayload,
+  upsertById
+} from '../../../lib/diner'
+import MenuBrowser from '../../../components/diner/MenuBrowser'
+import ItemModal from '../../../components/diner/ItemModal'
+import CartView from '../../../components/diner/CartView'
+import OrdersView from '../../../components/diner/OrdersView'
+import styles from '../../../components/diner/diner.module.css'
+
+const idleRequests = {call_server: 'idle', request_bill: 'idle'}
+
+export default function DinerApp({token, initialMenu}) {
+  return (
+    <SocketProvider type="diner" token={token}>
+      <Diner token={token} initialMenu={initialMenu} />
+    </SocketProvider>
+  )
+}
+
+function Diner({token, initialMenu}) {
+  const {status} = useSocket()
+  const [menu, setMenu] = useState(initialMenu)
+  const [orders, setOrders] = useState([])
+  const [cart, dispatch] = useReducer(cartReducer, [])
+  const [cartLoaded, setCartLoaded] = useState(false)
+  const [tab, setTab] = useState('menu')
+  const [selected, setSelected] = useState(null)
+  const [placing, setPlacing] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [requests, setRequests] = useState(idleRequests)
+  const [requestError, setRequestError] = useState('')
+  const noticeTimer = useRef(null)
+
+  const storageKey = `tabletap:cart:${token}`
+
+  // The cart lives in sessionStorage so a page refresh does not lose it.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]')
+      dispatch({type: 'hydrate', lines: saved})
+    }
+    catch {
+      dispatch({type: 'hydrate', lines: []})
+    }
+    setCartLoaded(true)
+  }, [storageKey])
+
+  useEffect(() => {
+    if (!cartLoaded) return
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(cart))
+    }
+    catch {}
+  }, [cart, cartLoaded, storageKey])
+
+  useEffect(() => () => clearTimeout(noticeTimer.current), [])
+
+  function flash(message) {
+    setNotice(message)
+    clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => setNotice(''), 4000)
+  }
+
+  // Re-syncs the menu and this diner's orders; runs on every (re)connect so
+  // nothing is missed while the phone was offline.
+  const refresh = useCallback(async () => {
+    try {
+      const data = await api(`/api/diner/menu?token=${encodeURIComponent(token)}`)
+      setMenu({
+        restaurant: data.restaurant,
+        table: data.table,
+        categories: data.categories,
+        items: data.items
+      })
+      setOrders((data.openOrders || []).filter(order => order.sessionId === data.sessionId))
+    }
+    catch {
+      // The connection banner already explains network problems.
+    }
+  }, [token])
+
+  useSocketRefresh(refresh)
+
+  useSocketEvent('order:new', order => setOrders(current => upsertById(current, order)))
+  useSocketEvent('order:updated', order => setOrders(current => upsertById(current, order)))
+
+  useSocketEvent('menu:soldout', item => {
+    setMenu(current => ({
+      ...current,
+      items: current.items.map(existing =>
+        existing._id === item._id ? {...existing, isAvailable: item.isAvailable} : existing)
+    }))
+  })
+
+  useSocketEvent('menu:updated', change => {
+    setMenu(current => {
+      if (change.entity === 'item') {
+        if (change.action === 'deleted') {
+          return {...current, items: current.items.filter(item => item._id !== change.id)}
+        }
+        return change.item ? {...current, items: upsertById(current.items, change.item)} : current
+      }
+      if (change.entity === 'category') {
+        if (change.action === 'deleted') {
+          return {...current, categories: current.categories.filter(c => c._id !== change.id)}
+        }
+        if (!change.category) return current
+        const categories = upsertById(current.categories, change.category)
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+        return {...current, categories}
+      }
+      return current
+    })
+  })
+
+  useSocketEvent('service:request', request => {
+    setRequests(current => ({...current, [request.type]: 'open'}))
+  })
+  useSocketEvent('service:ack', request => {
+    setRequests(current => ({...current, [request.type]: 'acknowledged'}))
+  })
+
+  useEffect(() => {
+    if (status === 'table-closed') dispatch({type: 'clear'})
+  }, [status])
+
+  function addToCart(line) {
+    dispatch({type: 'add', line})
+    setSelected(null)
+    flash(`Added ${line.quantity} × ${line.name} to your cart`)
+  }
+
+  async function placeOrder() {
+    if (placing || cart.length === 0) return
+    setPlacing(true)
+    setOrderError('')
+    try {
+      const result = await api('/api/diner/orders', {
+        method: 'POST',
+        body: {token, items: toOrderPayload(cart)}
+      })
+      setOrders(current => upsertById(current, result.order))
+      dispatch({type: 'clear'})
+      setTab('orders')
+      flash('Order sent to the kitchen')
+    }
+    catch (failure) {
+      setOrderError(failure.message)
+    }
+    finally {
+      setPlacing(false)
+    }
+  }
+
+  async function sendRequest(type) {
+    setRequestError('')
+    setRequests(current => ({...current, [type]: 'sending'}))
+    try {
+      await api('/api/diner/requests', {method: 'POST', body: {token, type}})
+      setRequests(current => current[type] === 'acknowledged'
+        ? current
+        : {...current, [type]: 'open'})
+    }
+    catch (failure) {
+      setRequests(current => ({...current, [type]: 'idle'}))
+      setRequestError(failure.message)
+    }
+  }
+
+  if (status === 'table-closed') {
+    return (
+      <main className={styles.message}>
+        <h1>Thank you for dining with us</h1>
+        <p>This table has been closed. Scan the QR code again if you would like to order more.</p>
+      </main>
+    )
+  }
+
+  const {restaurant, table} = menu
+  const currency = restaurant.currency
+  const count = cartCount(cart)
+  const activeOrders = orders.filter(order => order.status !== 'served').length
+
+  return (
+    <div className={styles.app}>
+      <header className={styles.header}>
+        <div>
+          <h1>{restaurant.name}</h1>
+          <p>Table {table.tableNumber}</p>
+        </div>
+      </header>
+
+      <ConnectionStatus />
+
+      {notice && <p className={styles.notice} role="status">{notice}</p>}
+
+      <main className={styles.content}>
+        {tab === 'menu' && (
+          <MenuBrowser
+            categories={menu.categories}
+            items={menu.items}
+            currency={currency}
+            onSelect={setSelected}
+          />
+        )}
+        {tab === 'cart' && (
+          <CartView
+            lines={cart}
+            items={menu.items}
+            currency={currency}
+            placing={placing}
+            error={orderError}
+            onQuantity={(key, quantity) => dispatch({type: 'quantity', key, quantity})}
+            onRemove={key => dispatch({type: 'remove', key})}
+            onSubmit={placeOrder}
+            onBrowse={() => setTab('menu')}
+          />
+        )}
+        {tab === 'orders' && (
+          <OrdersView
+            orders={newestFirst(orders)}
+            currency={currency}
+            requests={requests}
+            requestError={requestError}
+            onRequest={sendRequest}
+            onBrowse={() => setTab('menu')}
+          />
+        )}
+      </main>
+
+      {tab === 'menu' && count > 0 && (
+        <button type="button" className={styles.cartBar} onClick={() => setTab('cart')}>
+          <span>View cart ({count})</span>
+          <span>{formatMoney(cartTotal(cart), currency)}</span>
+        </button>
+      )}
+
+      <nav className={styles.tabs} aria-label="Sections">
+        <button type="button" aria-current={tab === 'menu' ? 'page' : undefined}
+          onClick={() => setTab('menu')}>Menu</button>
+        <button type="button" aria-current={tab === 'cart' ? 'page' : undefined}
+          onClick={() => setTab('cart')}>
+          Cart{count > 0 && <span className={styles.badge}>{count}</span>}
+        </button>
+        <button type="button" aria-current={tab === 'orders' ? 'page' : undefined}
+          onClick={() => setTab('orders')}>
+          Orders{activeOrders > 0 && <span className={styles.badge}>{activeOrders}</span>}
+        </button>
+      </nav>
+
+      {selected && (
+        <ItemModal
+          item={menu.items.find(item => item._id === selected._id) || selected}
+          currency={currency}
+          onClose={() => setSelected(null)}
+          onAdd={addToCart}
+        />
+      )}
+    </div>
+  )
+}
