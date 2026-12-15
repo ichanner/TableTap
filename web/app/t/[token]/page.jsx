@@ -24,7 +24,7 @@ async function loadMenu(token) {
 }
 
 export default async function TablePage({params}) {
-  const token = decodeURIComponent(params.token)
+  const {token} = await params
   const {data, error} = await loadMenu(token)
 
   if (!data) {
