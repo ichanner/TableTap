@@ -3,6 +3,7 @@ import multer from 'multer'
 import {
   createMenuItem,
   deleteMenuItem,
+  getFullMenu,
   getMenuItemById,
   updateMenuItem
 } from '../data/menu.js'
@@ -24,6 +25,16 @@ const upload = multer({
 })
 
 const router = Router()
+
+router.get('/', requireRole('manager', 'kitchen', 'server'), async (req, res, next) => {
+  try {
+    const menu = await getFullMenu(req.session.user.restaurantId)
+    res.json(menu)
+  }
+  catch (error) {
+    next(error)
+  }
+})
 
 router.post('/', requireRole('manager'), async (req, res, next) => {
   try {

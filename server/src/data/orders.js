@@ -325,3 +325,43 @@ export const closeTableOrders = async (tableId) => {
   await updateTableStatus(tblObjId.toString(), 'available');
   return {closedCount: openDocs.length};
 };
+
+export const getOrderHistory = async (restaurantId, {from, to, page = 1, limit = 15} = {}) => {
+  const restObjId = checkId(String(restaurantId), 'restaurantId');
+  const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
+  const safeLimit = Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : 15;
+
+  const filter = {restaurantId: restObjId};
+  if (from || to) {
+    filter.createdAt = {};
+    if (from) {
+      const start = new Date(from);
+      if (Number.isNaN(start.getTime())) throw new BadInputError('Invalid from date');
+      filter.createdAt.$gte = start;
+    }
+    if (to) {
+      const end = new Date(to);
+      if (Number.isNaN(end.getTime())) throw new BadInputError('Invalid to date');
+      end.setUTCHours(23, 59, 59, 999);
+      filter.createdAt.$lte = end;
+    }
+  }
+
+  const col = await orders();
+  const [total, docs] = await Promise.all([
+    col.countDocuments(filter),
+    col
+      .find(filter)
+      .sort({createdAt: -1})
+      .skip((safePage - 1) * safeLimit)
+      .limit(safeLimit)
+      .toArray()
+  ]);
+
+  return {
+    orders: docs.map(serializeOrder),
+    total,
+    page: safePage,
+    totalPages: Math.max(1, Math.ceil(total / safeLimit))
+  };
+};
