@@ -72,6 +72,7 @@ export const cartTotal = lines =>
 export function toOrderPayload(lines) {
   return lines.map(line => ({
     menuItemId: line.menuItemId,
+    expectedPrice: line.unitPriceCents,
     quantity: line.quantity,
     modifiers: line.modifiers,
     notes: line.notes

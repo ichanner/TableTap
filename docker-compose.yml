@@ -2,7 +2,7 @@ services:
   mongo:
     image: mongo:7
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -14,7 +14,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -35,7 +35,7 @@ services:
       DB_NAME: tabletap
       REDIS_URL: redis://redis:6379
       TABLE_TOKEN_SECRET: ${TABLE_TOKEN_SECRET:-tabletap-dev-table-secret}
-      PUBLIC_WEB_URL: http://localhost:3000
+      PUBLIC_WEB_URL: http://${TABLETAP_HOST:-localhost}:3000
 
   server:
     build: ./server
@@ -55,8 +55,8 @@ services:
       REDIS_URL: redis://redis:6379
       SESSION_SECRET: ${SESSION_SECRET:-tabletap-dev-session-secret}
       TABLE_TOKEN_SECRET: ${TABLE_TOKEN_SECRET:-tabletap-dev-table-secret}
-      WEB_ORIGIN: http://localhost:3000
-      PUBLIC_WEB_URL: http://localhost:3000
+      WEB_ORIGIN: http://${TABLETAP_HOST:-localhost}:3000
+      PUBLIC_WEB_URL: http://${TABLETAP_HOST:-localhost}:3000
       UPLOAD_DIR: public/uploads
     volumes:
       - uploads_data:/app/public/uploads
@@ -65,16 +65,16 @@ services:
     build:
       context: ./web
       args:
-        NEXT_PUBLIC_API_URL: http://localhost:4000
-        NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+        NEXT_PUBLIC_API_URL: http://${TABLETAP_HOST:-localhost}:4000
+        NEXT_PUBLIC_SOCKET_URL: http://${TABLETAP_HOST:-localhost}:4000
         INTERNAL_API_URL: http://server:4000
     ports:
       - "3000:3000"
     depends_on:
       - server
     environment:
-      NEXT_PUBLIC_API_URL: http://localhost:4000
-      NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+      NEXT_PUBLIC_API_URL: http://${TABLETAP_HOST:-localhost}:4000
+      NEXT_PUBLIC_SOCKET_URL: http://${TABLETAP_HOST:-localhost}:4000
       INTERNAL_API_URL: http://server:4000
 
 volumes:

@@ -24,6 +24,7 @@ export default function SocketProvider({type = 'staff', token, visit, children})
     let active = true
     let connection
     let stopped = false
+    let retry
 
     const clearSession = () => {
       if (!active) return
@@ -87,6 +88,7 @@ export default function SocketProvider({type = 'staff', token, visit, children})
             setUser(null)
             setSessionId(null)
             setStatus('disconnected')
+            if (type === 'diner') retry = setTimeout(reconnect, 500)
           }
           else {
             setStatus('reconnecting')
@@ -111,6 +113,7 @@ export default function SocketProvider({type = 'staff', token, visit, children})
         connection.on('table:closed', () => {
           if (!active || stopped || type !== 'diner') return
           setSessionId(null)
+          stopped = true
           setStatus('table-closed')
           connection.disconnect()
         })
@@ -131,6 +134,7 @@ export default function SocketProvider({type = 'staff', token, visit, children})
 
     return () => {
       active = false
+      clearTimeout(retry)
       controller.abort()
       window.removeEventListener('tabletap:login', login)
       window.removeEventListener('tabletap:logout', clearSession)

@@ -38,6 +38,13 @@ export const createServiceRequest = async ({restaurantId, tableId, tableNumber, 
   if (visit !== (tableDoc.visit ?? 0)) throw new HttpError(409, 'This table was closed. Scan the QR code again.')
 
   const col = await serviceRequests();
+  const filter = {tableId: tblObjId, type: cleanType}
+  if (cleanType !== 'request_bill' || tableDoc.status !== 'bill_requested') {
+    filter.status = 'open'
+  }
+  const existing = await col.findOne(filter, {sort: {_id: -1}})
+  if (existing) return {request: serializeRequest(existing), created: false}
+
   const newRequest = {
     restaurantId: restObjId,
     tableId: tblObjId,
@@ -58,8 +65,13 @@ export const createServiceRequest = async ({restaurantId, tableId, tableNumber, 
     await updateTableStatus(tblObjId.toString(), 'bill_requested');
   }
 
-  return serializeRequest({_id: result.insertedId, ...newRequest});
+  return {request: serializeRequest(newRequest), created: true}
 };
+
+export async function openRequestTypes(tableId) {
+  const col = await serviceRequests()
+  return col.distinct('type', {tableId: checkId(tableId, 'tableId'), status: 'open'})
+}
 
 export const getOpenServiceRequests = async (restaurantId) => {
   const restObjId = checkId(String(restaurantId), 'restaurantId');

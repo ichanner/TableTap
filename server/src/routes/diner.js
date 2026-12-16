@@ -3,7 +3,7 @@ import {withTable} from '../data/tables.js'
 import {getFullMenu} from '../data/menu.js'
 import {createOrder, getOrderById, getOrdersByTable} from '../data/orders.js'
 import {getRestaurantById} from '../data/restaurants.js'
-import {createServiceRequest} from '../data/serviceRequests.js'
+import {createServiceRequest, openRequestTypes} from '../data/serviceRequests.js'
 import {getDinerContext} from '../realtime/diner.js'
 import {ForbiddenError} from '../utils/validation.js'
 
@@ -13,10 +13,11 @@ router.get('/menu', async (req, res, next) => {
   try {
     const {restaurantId, tableId, table, sessionId} = await getDinerContext(req)
 
-    const [restaurant, menu, openOrders] = await Promise.all([
+    const [restaurant, menu, openOrders, openRequests] = await Promise.all([
       getRestaurantById(restaurantId),
       getFullMenu(restaurantId),
-      getOrdersByTable(tableId, {openOnly: true})
+      getOrdersByTable(tableId, {openOnly: true}),
+      openRequestTypes(tableId)
     ])
 
     res.json({
@@ -33,7 +34,8 @@ router.get('/menu', async (req, res, next) => {
       },
       categories: menu.categories,
       items: menu.items,
-      openOrders,
+      openOrders: openOrders.filter(order => order.sessionId === sessionId),
+      openRequests,
       sessionId
     })
   }
@@ -84,7 +86,7 @@ router.post('/requests', async (req, res, next) => {
     const {restaurantId, tableId, tableNumber} = await getDinerContext(req)
     const {type, note, visit} = req.body ?? {}
     await withTable(tableId, async () => {
-      const request = await createServiceRequest({
+      const {request, created} = await createServiceRequest({
         restaurantId,
         tableId,
         tableNumber,
@@ -92,8 +94,8 @@ router.post('/requests', async (req, res, next) => {
         visit,
         note
       })
-      req.app.get('events').serviceRequest(request)
-      res.status(201).json({request})
+      if (created) req.app.get('events').serviceRequest(request)
+      res.status(created ? 201 : 200).json({request})
     })
   }
   catch (error) {

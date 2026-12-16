@@ -34,7 +34,13 @@ function Diner({token, initialMenu}) {
   const {status} = useSocket()
   const [menu, setMenu] = useState(initialMenu)
   const [orders, setOrders] = useState([])
-  const [cart, dispatch] = useReducer(cartReducer, [])
+  const [savedCart, dispatch] = useReducer(cartReducer, [])
+  const cart = savedCart.map(line => {
+    const item = menu.items.find(item => item._id === line.menuItemId)
+    if (!item || item.price === line.unitPriceCents) return line
+    return {...line, unitPriceCents: item.price}
+  })
+  const priceChanged = cart.some((line, i) => line.unitPriceCents !== savedCart[i].unitPriceCents)
   const [cartLoaded, setCartLoaded] = useState(false)
   const [tab, setTab] = useState('menu')
   const [selected, setSelected] = useState(null)
@@ -68,10 +74,10 @@ function Diner({token, initialMenu}) {
   useEffect(() => {
     if (!cartLoaded) return
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify({visit, lines: cart, pending: pending.current}))
+      sessionStorage.setItem(storageKey, JSON.stringify({visit, lines: savedCart, pending: pending.current}))
     }
     catch {}
-  }, [cart, cartLoaded, storageKey, visit])
+  }, [savedCart, cartLoaded, storageKey, visit])
 
   useEffect(() => () => clearTimeout(noticeTimer.current), [])
 
@@ -101,7 +107,11 @@ function Diner({token, initialMenu}) {
         categories: data.categories,
         items: data.items
       })
-      setOrders((data.openOrders || []).filter(order => order.sessionId === data.sessionId))
+      setOrders(data.openOrders)
+      const restored = {...idleRequests}
+      if (data.table.status === 'bill_requested') restored.request_bill = 'acknowledged'
+      for (const type of data.openRequests) restored[type] = 'open'
+      setRequests(restored)
     }
     catch {
       // The connection banner already explains network problems.
@@ -164,6 +174,11 @@ function Diner({token, initialMenu}) {
 
   async function placeOrder() {
     if (placing || !cart.length || status !== 'connected') return
+    if (priceChanged) {
+      dispatch({type: 'hydrate', lines: cart})
+      setOrderError('')
+      return
+    }
     setPlacing(true)
     setOrderError('')
     try {
@@ -189,6 +204,7 @@ function Diner({token, initialMenu}) {
     }
     catch (failure) {
       setOrderError(failure.message)
+      if (failure.status === 409) await refresh()
     }
     finally {
       setPlacing(false)
@@ -199,10 +215,10 @@ function Diner({token, initialMenu}) {
     setRequestError('')
     setRequests(current => ({...current, [type]: 'sending'}))
     try {
-      await api('/api/diner/requests', {method: 'POST', body: {token, visit, type}})
+      const {request} = await api('/api/diner/requests', {method: 'POST', body: {token, visit, type}})
       setRequests(current => current[type] === 'acknowledged'
         ? current
-        : {...current, [type]: 'open'})
+        : {...current, [type]: request.status})
     }
     catch (failure) {
       setRequests(current => ({...current, [type]: 'idle'}))
@@ -253,6 +269,7 @@ function Diner({token, initialMenu}) {
             currency={currency}
             placing={placing}
             offline={status !== 'connected'}
+            priceChanged={priceChanged}
             error={orderError}
             onQuantity={(key, quantity) => dispatch({type: 'quantity', key, quantity})}
             onRemove={key => dispatch({type: 'remove', key})}

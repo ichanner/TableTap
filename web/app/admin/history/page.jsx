@@ -23,8 +23,8 @@ function HistoryContent() {
     setError('')
     try {
       const params = new URLSearchParams({page: String(page), limit: '15'})
-      if (from) params.set('from', from)
-      if (to) params.set('to', to)
+      if (from) params.set('from', new Date(from + 'T00:00:00').toISOString())
+      if (to) params.set('to', new Date(to + 'T23:59:59.999').toISOString())
       const res = await api(`/api/orders?${params.toString()}`)
       setData(res)
     } catch (err) {

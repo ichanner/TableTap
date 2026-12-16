@@ -2,7 +2,8 @@ import {createClient} from 'redis';
 import {config} from './settings.js';
 
 let client = null;
-let ready = false;
+let ready = false
+const pendingDeletes = new Set()
 
 const connectRedis = async () => {
   if (client) return client;
@@ -19,7 +20,8 @@ const connectRedis = async () => {
   });
 
   client.on('ready', () => {
-    ready = true;
+    ready = true
+    if (pendingDeletes.size) cacheDel(...pendingDeletes)
     console.log('Redis connected');
   });
 
@@ -43,9 +45,9 @@ const isRedisReady = () => ready;
 /* Cache helpers are the only place that talks to Redis, so every read
    path can fall back to MongoDB when the cache is gone. */
 const cacheGet = async (key) => {
-  if (!ready) return null;
+  if (!ready || pendingDeletes.has(key)) return null
   try {
-    return await client.get(key);
+    return await client.get(key)
   } catch {
     return null;
   }
@@ -61,12 +63,13 @@ const cacheSet = async (key, value, ttlSeconds) => {
 };
 
 const cacheDel = async (...keys) => {
-  if (!ready) return;
+  for (const key of keys) pendingDeletes.add(key)
+  if (!ready || !keys.length) return
   try {
-    if (keys.length) await client.del(keys);
-  } catch {
-    /* cache is best effort */
+    await client.del(keys)
+    for (const key of keys) pendingDeletes.delete(key)
   }
+  catch {}
 };
 
 const hashSet = async (key, field, value) => {

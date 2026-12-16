@@ -118,7 +118,7 @@ export const createOrder = async ({restaurantId, tableId, tableNumber, items, se
         ? checkString(entry.notes, `items[${idx}].notes`, {max: 200, allowEmpty: true})
         : '';
 
-    return {menuItemObjId, quantity: qty, modifiers, notes};
+    return {menuItemObjId, quantity: qty, modifiers, notes, expectedPrice: entry.expectedPrice}
   });
 
   const [tblCol, menuCol, orderCol] = await Promise.all([tables(), menuItems(), orders()]);
@@ -155,7 +155,11 @@ export const createOrder = async ({restaurantId, tableId, tableNumber, items, se
       throw new BadInputError(`"${menuDoc.name}" is currently sold out`);
     }
 
-    totalCents += menuDoc.price * reqItem.quantity;
+    if (reqItem.expectedPrice !== undefined && reqItem.expectedPrice !== menuDoc.price) {
+      throw new HttpError(409, `The price of ${menuDoc.name} changed. Review your cart.`)
+    }
+
+    totalCents += menuDoc.price * reqItem.quantity
     return {
       _id: new ObjectId(),
       menuItemId: menuDoc._id,
@@ -345,7 +349,7 @@ export const getOrderHistory = async (restaurantId, {from, to, page = 1, limit =
     if (to) {
       const end = new Date(to);
       if (Number.isNaN(end.getTime())) throw new BadInputError('Invalid to date');
-      end.setUTCHours(23, 59, 59, 999);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(to)) end.setUTCHours(23, 59, 59, 999)
       filter.createdAt.$lte = end;
     }
   }
@@ -355,7 +359,7 @@ export const getOrderHistory = async (restaurantId, {from, to, page = 1, limit =
     col.countDocuments(filter),
     col
       .find(filter)
-      .sort({createdAt: -1})
+      .sort({createdAt: -1, _id: -1})
       .skip((safePage - 1) * safeLimit)
       .limit(safeLimit)
       .toArray()

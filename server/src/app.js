@@ -49,6 +49,9 @@ app.use((req, res) => {
 })
 
 app.use((error, req, res, next) => {
+  if (error.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({error: 'Choose an image under 5 MB'})
+  }
   const status = error.status || 500
   if (status >= 500) {
     console.log(`Request failed: ${error.message}`)

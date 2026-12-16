@@ -5,19 +5,32 @@ import {loginRateLimiter} from '../middleware/rateLimit.js'
 
 const router = Router()
 
+async function changeStaff(req, res, user) {
+  const previousSession = req.sessionID
+  const diners = req.session.diners
+  await new Promise((resolve, reject) => {
+    req.session.regenerate(error => error ? reject(error) : resolve())
+  })
+  if (user) req.session.user = user
+  if (diners) req.session.diners = diners
+  if (user || diners) {
+    await new Promise((resolve, reject) => {
+      req.session.save(error => error ? reject(error) : resolve())
+    })
+  }
+  else {
+    res.clearCookie('tabletap.sid')
+  }
+  res.once('finish', () => {
+    req.app.get('io').in(`auth:${previousSession}`).disconnectSockets(true)
+  })
+}
+
 router.post('/login', loginRateLimiter, async (req, res, next) => {
   try {
     const {email, password} = req.body ?? {}
     const user = await verifyUserCredentials(email, password)
-    const previousSession = req.sessionID
-    await new Promise((resolve, reject) => {
-      req.session.regenerate(error => error ? reject(error) : resolve())
-    })
-    req.session.user = user
-    await new Promise((resolve, reject) => {
-      req.session.save(error => error ? reject(error) : resolve())
-    })
-    req.app.get('io').in(`auth:${previousSession}`).disconnectSockets(true)
+    await changeStaff(req, res, user)
     res.json({user})
   }
   catch (error) {
@@ -25,19 +38,14 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
   }
 })
 
-router.post('/logout', (req, res, next) => {
-  if (!req.session) {
-    return res.json({loggedOut: true})
+router.post('/logout', async (req, res, next) => {
+  try {
+    await changeStaff(req, res, null)
+    res.json({loggedOut: true})
   }
-  const sessionId = req.sessionID
-  return req.session.destroy((err) => {
-    if (err) {
-      return next(err)
-    }
-    req.app.get('io').in(`auth:${sessionId}`).disconnectSockets(true)
-    res.clearCookie('tabletap.sid')
-    return res.json({loggedOut: true})
-  })
+  catch (error) {
+    next(error)
+  }
 })
 
 router.get('/me', requireAuth, (req, res) => {

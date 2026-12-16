@@ -225,7 +225,14 @@ export const updateMenuItem = async (itemId, updates) => {
   const fields = {};
 
   if (updates.categoryId !== undefined) {
-    fields.categoryId = checkId(String(updates.categoryId), 'categoryId');
+    const [category, item] = await Promise.all([
+      getCategoryById(updates.categoryId),
+      getMenuItemById(itemId)
+    ])
+    if (category.restaurantId !== item.restaurantId) {
+      throw new NotFoundError('Category not found for this restaurant')
+    }
+    fields.categoryId = checkId(category._id, 'categoryId')
   }
   if (updates.name !== undefined) {
     fields.name = checkString(updates.name, 'name', {min: 1, max: 120});
