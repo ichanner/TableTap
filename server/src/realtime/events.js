@@ -22,6 +22,7 @@ function createEvents(io) {
     serviceAck: request => serviceEvent('service:ack', request),
     menuUpdated: (restaurantId, change) => menuEvent('menu:updated', restaurantId, change),
     menuSoldout: item => menuEvent('menu:soldout', item.restaurantId, item),
+    tablesChanged: restaurantId => io.to(`restaurant:${restaurantId}`).emit('tables:changed'),
     tableClosed: (restaurantId, tableId, closedCount) => {
       io.to(`restaurant:${restaurantId}`).to(`table:${tableId}`)
         .emit('table:closed', {tableId, status: 'available', closedCount})

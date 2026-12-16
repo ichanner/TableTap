@@ -17,14 +17,15 @@ export async function getDinerContext(req) {
   const context = await readTableContext(token)
   const current = req.session.diners?.[context.tableId]
 
-  if (current?.restaurantId === context.restaurantId && current.sessionId) {
+  const visit = context.table.visit
+  if (current?.restaurantId === context.restaurantId && current.sessionId && (current.visit ?? 0) === visit) {
     return {...context, sessionId: current.sessionId}
   }
 
   const sessionId = randomUUID()
   req.session.diners = {
     ...req.session.diners,
-    [context.tableId]: {restaurantId: context.restaurantId, sessionId}
+    [context.tableId]: {restaurantId: context.restaurantId, sessionId, visit}
   }
   await new Promise((resolve, reject) => {
     req.session.save(error => error ? reject(error) : resolve())

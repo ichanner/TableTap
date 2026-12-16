@@ -57,7 +57,12 @@ app.use((error, req, res, next) => {
 })
 
 const start = async () => {
-  await dbConnection()
+  const db = await dbConnection()
+  await db.collection('tables').createIndex({restaurantId: 1, tableNumber: 1}, {unique: true})
+  await db.collection('orders').createIndex(
+    {tableId: 1, sessionId: 1, requestId: 1},
+    {unique: true, partialFilterExpression: {requestId: {$exists: true}}}
+  )
   console.log(`Connected to MongoDB database "${config.databaseName}"`)
   await connectRedis()
 

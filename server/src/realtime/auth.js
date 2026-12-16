@@ -23,11 +23,14 @@ async function socketAuth(socket, next) {
       await socket.join(`user:${user._id}`)
     }
     else if (type === 'diner') {
-      const {restaurantId, tableId} = await readTableContext(token)
+      const {restaurantId, tableId, table} = await readTableContext(token)
+      const visit = socket.handshake.auth.visit
+      if (visit !== undefined && visit !== table.visit) return next(new Error('Table closed'))
       const diner = req.session.diners?.[tableId]
       if (!diner?.sessionId || diner.restaurantId !== restaurantId) {
         return next(new Error('Unauthorized'))
       }
+      if ((diner.visit ?? 0) !== table.visit) return next(new Error('Table closed'))
       socket.data.diner = {...diner, tableId}
       await socket.join(`session:${diner.sessionId}`)
       await socket.join(`table:${tableId}`)

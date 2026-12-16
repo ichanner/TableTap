@@ -1,4 +1,5 @@
 import {Router} from 'express'
+import {withTable} from '../data/tables.js'
 import {getFullMenu} from '../data/menu.js'
 import {createOrder, getOrderById, getOrdersByTable} from '../data/orders.js'
 import {getRestaurantById} from '../data/restaurants.js'
@@ -27,7 +28,8 @@ router.get('/menu', async (req, res, next) => {
       table: {
         _id: table._id,
         tableNumber: table.tableNumber,
-        status: table.status
+        status: table.status,
+        visit: table.visit
       },
       categories: menu.categories,
       items: menu.items,
@@ -43,16 +45,20 @@ router.get('/menu', async (req, res, next) => {
 router.post('/orders', async (req, res, next) => {
   try {
     const {restaurantId, tableId, tableNumber, sessionId} = await getDinerContext(req)
-    const {items} = req.body ?? {}
-    const order = await createOrder({
-      restaurantId,
-      tableId,
-      tableNumber,
-      items,
-      sessionId
+    const {items, visit, requestId} = req.body ?? {}
+    await withTable(tableId, async () => {
+      const {order, created} = await createOrder({
+        restaurantId,
+        tableId,
+        tableNumber,
+        items,
+        visit,
+        requestId,
+        sessionId
+      })
+      if (created) req.app.get('events').orderNew(order)
+      res.status(created ? 201 : 200).json({order})
     })
-    req.app.get('events').orderNew(order)
-    res.status(201).json({order})
   }
   catch (error) {
     next(error)
@@ -76,16 +82,19 @@ router.get('/orders/:orderId', async (req, res, next) => {
 router.post('/requests', async (req, res, next) => {
   try {
     const {restaurantId, tableId, tableNumber} = await getDinerContext(req)
-    const {type, note} = req.body ?? {}
-    const request = await createServiceRequest({
-      restaurantId,
-      tableId,
-      tableNumber,
-      type,
-      note
+    const {type, note, visit} = req.body ?? {}
+    await withTable(tableId, async () => {
+      const request = await createServiceRequest({
+        restaurantId,
+        tableId,
+        tableNumber,
+        type,
+        visit,
+        note
+      })
+      req.app.get('events').serviceRequest(request)
+      res.status(201).json({request})
     })
-    req.app.get('events').serviceRequest(request)
-    res.status(201).json({request})
   }
   catch (error) {
     next(error)

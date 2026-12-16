@@ -7,7 +7,8 @@ import {
   createTable,
   deleteTable,
   getTableById,
-  getTablesByRestaurant
+  getTablesByRestaurant,
+  withTable
 } from '../data/tables.js'
 import {requireRole} from '../middleware/auth.js'
 import {ForbiddenError} from '../utils/validation.js'
@@ -31,6 +32,7 @@ router.post('/', requireRole('manager'), async (req, res, next) => {
       tableNumber: req.body?.tableNumber,
       capacity: req.body?.capacity
     })
+    req.app.get('events').tablesChanged(table.restaurantId)
     res.status(201).json({table})
   }
   catch (error) {
@@ -60,7 +62,8 @@ router.delete('/:id', requireRole('manager'), async (req, res, next) => {
     if (table.restaurantId !== req.session.user.restaurantId) {
       throw new ForbiddenError('Table belongs to another restaurant')
     }
-    const result = await deleteTable(req.params.id)
+    const result = await withTable(table._id, () => deleteTable(table._id))
+    req.app.get('events').tablesChanged(table.restaurantId)
     res.json(result)
   }
   catch (error) {
@@ -74,17 +77,19 @@ router.patch('/:id/close', requireRole('server', 'manager'), async (req, res, ne
     if (table.restaurantId !== req.session.user.restaurantId) {
       throw new ForbiddenError('Table belongs to another restaurant')
     }
-    const {closedCount} = await closeTableOrders(req.params.id)
-    const requests = await getOpenServiceRequests(table.restaurantId)
-    for (const request of requests.filter(request => request.tableId === table._id)) {
-      const acknowledged = await acknowledgeServiceRequest(request._id)
-      req.app.get('events').serviceAck(acknowledged)
-    }
-    req.app.get('events').tableClosed(table.restaurantId, table._id, closedCount)
-    res.json({
-      tableId: table._id,
-      status: 'available',
-      closedCount
+    await withTable(table._id, async () => {
+      const {closedCount} = await closeTableOrders(req.params.id)
+      const requests = await getOpenServiceRequests(table.restaurantId)
+      for (const request of requests.filter(request => request.tableId === table._id)) {
+        const acknowledged = await acknowledgeServiceRequest(request._id)
+        req.app.get('events').serviceAck(acknowledged)
+      }
+      req.app.get('events').tableClosed(table.restaurantId, table._id, closedCount)
+      res.json({
+        tableId: table._id,
+        status: 'available',
+        closedCount
+      })
     })
   }
   catch (error) {

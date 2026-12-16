@@ -2,6 +2,7 @@ import {serviceRequests, tables} from '../config/mongoCollections.js';
 import {updateTableStatus} from './tables.js';
 import {
   NotFoundError,
+  HttpError,
   checkEnum,
   checkId,
   checkString
@@ -22,7 +23,7 @@ const serializeRequest = (doc) => ({
   acknowledgedAt: doc.acknowledgedAt || null
 });
 
-export const createServiceRequest = async ({restaurantId, tableId, tableNumber, type, note = ''}) => {
+export const createServiceRequest = async ({restaurantId, tableId, tableNumber, type, visit, note = ''}) => {
   const restObjId = checkId(String(restaurantId), 'restaurantId');
   const tblObjId = checkId(String(tableId), 'tableId');
   const cleanTableNumber = checkString(String(tableNumber), 'tableNumber', {min: 1, max: 30});
@@ -34,6 +35,7 @@ export const createServiceRequest = async ({restaurantId, tableId, tableNumber, 
   if (!tableDoc) {
     throw new NotFoundError('Table not found for this restaurant');
   }
+  if (visit !== (tableDoc.visit ?? 0)) throw new HttpError(409, 'This table was closed. Scan the QR code again.')
 
   const col = await serviceRequests();
   const newRequest = {

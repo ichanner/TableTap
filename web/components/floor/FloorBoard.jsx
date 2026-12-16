@@ -42,6 +42,7 @@ export default function FloorBoard() {
   }, [allowed, status, user, loadFloor])
 
   useSocketRefresh(loadFloor)
+  useSocketEvent('tables:changed', loadFloor)
 
   useSocketEvent('order:new', (order) => {
     if (!order?._id) return
@@ -120,6 +121,7 @@ export default function FloorBoard() {
         )
       )
     } catch (err) {
+      await loadFloor()
       setError(err.message || 'Could not mark order as served')
     } finally {
       setBusyId(null)
@@ -147,9 +149,7 @@ export default function FloorBoard() {
     setError('')
     try {
       await api(`/api/tables/${table._id}/close`, {method: 'PATCH'})
-      setTables((prev) =>
-        prev.map((t) => (t._id === table._id ? {...t, status: 'available', openOrders: []} : t))
-      )
+      await loadFloor()
     } catch (err) {
       setError(err.message || 'Could not close table')
     } finally {
@@ -272,7 +272,7 @@ export default function FloorBoard() {
                           </li>
                         ))}
                       </ul>
-                      {order.status !== 'served' && (
+                      {order.status === 'ready' && (
                         <button
                           type="button"
                           className={`${styles.btn} ${styles.btnPrimary}`}

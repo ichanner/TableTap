@@ -1,9 +1,11 @@
-import {ObjectId} from 'mongodb';
+import {createHash} from 'node:crypto'
+import {ObjectId} from 'mongodb'
 import {menuItems, orders, tables} from '../config/mongoCollections.js';
 import {listDel, listPush, listRange, listRemove} from '../config/redisConnection.js';
 import {updateTableStatus} from './tables.js';
 import {
   BadInputError,
+  HttpError,
   NotFoundError,
   checkEnum,
   checkId,
@@ -35,6 +37,7 @@ const serializeOrder = (doc) => ({
   tableId: doc.tableId.toString(),
   tableNumber: doc.tableNumber,
   sessionId: doc.sessionId || null,
+  requestId: doc.requestId,
   status: doc.status,
   totalCents: doc.totalCents,
   items: (doc.items || []).map((item) => ({
@@ -86,13 +89,12 @@ const syncKitchenQueue = async (restaurantIdStr, mongoOrderIds) => {
   }
 };
 
-export const createOrder = async ({restaurantId, tableId, tableNumber, items, sessionId = null}) => {
+export const createOrder = async ({restaurantId, tableId, tableNumber, items, sessionId, visit, requestId}) => {
   const restObjId = checkId(String(restaurantId), 'restaurantId');
   const tblObjId = checkId(String(tableId), 'tableId');
   const cleanTableNumber = checkString(String(tableNumber), 'tableNumber', {min: 1, max: 30});
-  const cleanSessionId = sessionId
-    ? checkString(String(sessionId), 'sessionId', {min: 1, max: 120})
-    : null;
+  const cleanSessionId = checkString(sessionId, 'sessionId', {max: 120})
+  const key = checkString(requestId, 'requestId', {max: 100})
 
   if (!Array.isArray(items) || items.length === 0) {
     throw new BadInputError('Order must contain at least one item');
@@ -124,6 +126,15 @@ export const createOrder = async ({restaurantId, tableId, tableNumber, items, se
   const tableDoc = await tblCol.findOne({_id: tblObjId, restaurantId: restObjId});
   if (!tableDoc) {
     throw new NotFoundError('Table not found for this restaurant');
+  }
+
+  if (visit !== (tableDoc.visit ?? 0)) throw new HttpError(409, 'This table was closed. Scan the QR code again.')
+
+  const fingerprint = createHash('sha256').update(JSON.stringify(normalizedRequests)).digest('hex')
+  const previous = await orderCol.findOne({tableId: tblObjId, sessionId: cleanSessionId, requestId: key})
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) throw new HttpError(409, 'This order was already submitted with different items')
+    return {order: serializeOrder(previous), created: false}
   }
 
   const uniqueIds = [...new Set(normalizedRequests.map((r) => r.menuItemObjId.toString()))].map(
@@ -163,6 +174,8 @@ export const createOrder = async ({restaurantId, tableId, tableNumber, items, se
     tableId: tblObjId,
     tableNumber: cleanTableNumber,
     sessionId: cleanSessionId,
+    requestId: key,
+    fingerprint,
     status: 'received',
     totalCents,
     items: embeddedItems,
@@ -182,7 +195,7 @@ export const createOrder = async ({restaurantId, tableId, tableNumber, items, se
     await updateTableStatus(tblObjId.toString(), 'occupied');
   }
 
-  return serializeOrder({_id: result.insertedId, ...newOrder});
+  return {order: serializeOrder(newOrder), created: true}
 };
 
 export const getOrderById = async (orderId) => {
@@ -232,28 +245,14 @@ export const getOpenOrdersByRestaurant = async (restaurantId) => {
 export const markOrderServed = async (orderId) => {
   const orderObjId = checkId(String(orderId), 'orderId');
   const col = await orders();
-  const existing = await col.findOne({_id: orderObjId});
-  if (!existing) {
-    throw new NotFoundError('Order not found');
-  }
-  if (existing.status === 'closed') {
-    throw new BadInputError('Cannot mark a closed order as served');
-  }
-
-  const servedItems = existing.items.map((item) => ({...item, status: 'served'}));
   const updated = await col.findOneAndUpdate(
-    {_id: orderObjId},
-    {
-      $set: {
-        items: servedItems,
-        status: 'served',
-        updatedAt: new Date()
-      }
-    },
+    {_id: orderObjId, status: 'ready'},
+    {$set: {'items.$[].status': 'served', status: 'served', updatedAt: new Date()}},
     {returnDocument: 'after'}
-  );
+  )
+  if (!updated) throw new BadInputError('Only ready orders can be served')
 
-  await listRemove(kitchenQueueKey(existing.restaurantId.toString()), orderObjId.toString());
+  await listRemove(kitchenQueueKey(updated.restaurantId.toString()), orderObjId.toString())
   return serializeOrder(updated);
 };
 
@@ -274,7 +273,11 @@ export const updateOrderItemStatus = async (orderId, itemId, newStatus) => {
   let foundItem = false;
   const updatedItems = existing.items.map((item) => {
     if (item._id.toString() === itemObjId.toString()) {
-      foundItem = true;
+      const next = {received: 'preparing', preparing: 'ready'}
+      if (next[item.status] !== cleanStatus) {
+        throw new BadInputError('This item cannot move to that status')
+      }
+      foundItem = true
       return {...item, status: cleanStatus};
     }
     return item;
@@ -299,10 +302,6 @@ export const updateOrderItemStatus = async (orderId, itemId, newStatus) => {
 
   if (!updated) {
     throw new BadInputError('This ticket changed. Refresh and try again.')
-  }
-
-  if (nextOrderStatus === 'served') {
-    await listRemove(kitchenQueueKey(existing.restaurantId.toString()), orderObjId.toString());
   }
 
   return serializeOrder(updated);

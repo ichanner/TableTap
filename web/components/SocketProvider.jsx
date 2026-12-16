@@ -9,7 +9,7 @@ export const SocketContext = createContext(null)
 const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL ||
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'
 
-export default function SocketProvider({type = 'staff', token, children}) {
+export default function SocketProvider({type = 'staff', token, visit, children}) {
   const socketRef = useRef(null)
   const [socket, setSocket] = useState(null)
   const [status, setStatus] = useState('connecting')
@@ -57,7 +57,7 @@ export default function SocketProvider({type = 'staff', token, children}) {
           })
           if (!active || stopped) return
           setSessionId(menu.sessionId)
-          auth = {type: 'diner', token}
+          auth = {type: 'diner', token, visit}
         }
         else if (type === 'staff') {
           const result = await api('/api/auth/me', {signal: controller.signal})
@@ -95,6 +95,10 @@ export default function SocketProvider({type = 'staff', token, children}) {
 
         connection.on('connect_error', failure => {
           if (!active || stopped) return
+          if (type === 'diner' && failure.message === 'Table closed') {
+            setStatus('table-closed')
+            return
+          }
           setError(failure.message)
           if (failure.message === 'Unauthorized') {
             clearSession()
@@ -135,7 +139,7 @@ export default function SocketProvider({type = 'staff', token, children}) {
       connection?.disconnect()
       if (socketRef.current === connection) socketRef.current = null
     }
-  }, [type, token, attempt])
+  }, [type, token, visit, attempt])
 
   function reconnect() {
     socketRef.current?.disconnect()

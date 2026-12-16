@@ -24,7 +24,7 @@ const idleRequests = {call_server: 'idle', request_bill: 'idle'}
 
 export default function DinerApp({token, initialMenu}) {
   return (
-    <SocketProvider type="diner" token={token}>
+    <SocketProvider type="diner" token={token} visit={initialMenu.table.visit}>
       <Diner token={token} initialMenu={initialMenu} />
     </SocketProvider>
   )
@@ -45,27 +45,33 @@ function Diner({token, initialMenu}) {
   const [requestError, setRequestError] = useState('')
   const noticeTimer = useRef(null)
 
+  const visit = initialMenu.table.visit
   const storageKey = `tabletap:cart:${token}`
+  const pending = useRef(null)
+  const [closed, setClosed] = useState(false)
 
   // The cart lives in sessionStorage so a page refresh does not lose it.
   useEffect(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]')
-      dispatch({type: 'hydrate', lines: saved})
+      const saved = JSON.parse(sessionStorage.getItem(storageKey))
+      if (saved?.visit === visit) {
+        pending.current = saved.pending
+        dispatch({type: 'hydrate', lines: saved.lines})
+      }
     }
     catch {
       dispatch({type: 'hydrate', lines: []})
     }
     setCartLoaded(true)
-  }, [storageKey])
+  }, [storageKey, visit])
 
   useEffect(() => {
     if (!cartLoaded) return
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(cart))
+      sessionStorage.setItem(storageKey, JSON.stringify({visit, lines: cart, pending: pending.current}))
     }
     catch {}
-  }, [cart, cartLoaded, storageKey])
+  }, [cart, cartLoaded, storageKey, visit])
 
   useEffect(() => () => clearTimeout(noticeTimer.current), [])
 
@@ -80,6 +86,15 @@ function Diner({token, initialMenu}) {
   const refresh = useCallback(async () => {
     try {
       const data = await api(`/api/diner/menu?token=${encodeURIComponent(token)}`)
+      if (data.table.visit !== visit) {
+        setClosed(true)
+        return
+      }
+      if (pending.current && data.openOrders.some(order => order.requestId === pending.current.id)) {
+        pending.current = null
+        dispatch({type: 'clear'})
+        setTab('orders')
+      }
       setMenu({
         restaurant: data.restaurant,
         table: data.table,
@@ -91,7 +106,7 @@ function Diner({token, initialMenu}) {
     catch {
       // The connection banner already explains network problems.
     }
-  }, [token])
+  }, [token, visit])
 
   useSocketRefresh(refresh)
 
@@ -135,8 +150,11 @@ function Diner({token, initialMenu}) {
   })
 
   useEffect(() => {
-    if (status === 'table-closed') dispatch({type: 'clear'})
-  }, [status])
+    if (closed || status === 'table-closed') {
+      pending.current = null
+      dispatch({type: 'clear'})
+    }
+  }, [closed, status])
 
   function addToCart(line) {
     dispatch({type: 'add', line})
@@ -145,14 +163,25 @@ function Diner({token, initialMenu}) {
   }
 
   async function placeOrder() {
-    if (placing || cart.length === 0) return
+    if (placing || !cart.length || status !== 'connected') return
     setPlacing(true)
     setOrderError('')
     try {
+      const items = toOrderPayload(cart)
+      const contents = JSON.stringify(items)
+      if (pending.current?.contents !== contents) {
+        const id = crypto.getRandomValues(new Uint32Array(4)).join('-')
+        pending.current = {id, contents}
+      }
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({visit, lines: cart, pending: pending.current}))
+      }
+      catch {}
       const result = await api('/api/diner/orders', {
         method: 'POST',
-        body: {token, items: toOrderPayload(cart)}
+        body: {token, visit, requestId: pending.current.id, items}
       })
+      pending.current = null
       setOrders(current => upsertById(current, result.order))
       dispatch({type: 'clear'})
       setTab('orders')
@@ -170,7 +199,7 @@ function Diner({token, initialMenu}) {
     setRequestError('')
     setRequests(current => ({...current, [type]: 'sending'}))
     try {
-      await api('/api/diner/requests', {method: 'POST', body: {token, type}})
+      await api('/api/diner/requests', {method: 'POST', body: {token, visit, type}})
       setRequests(current => current[type] === 'acknowledged'
         ? current
         : {...current, [type]: 'open'})
@@ -181,7 +210,7 @@ function Diner({token, initialMenu}) {
     }
   }
 
-  if (status === 'table-closed') {
+  if (closed || status === 'table-closed') {
     return (
       <main className={styles.message}>
         <h1>Thank you for dining with us</h1>
@@ -223,6 +252,7 @@ function Diner({token, initialMenu}) {
             items={menu.items}
             currency={currency}
             placing={placing}
+            offline={status !== 'connected'}
             error={orderError}
             onQuantity={(key, quantity) => dispatch({type: 'quantity', key, quantity})}
             onRemove={key => dispatch({type: 'remove', key})}

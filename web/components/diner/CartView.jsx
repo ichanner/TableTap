@@ -4,7 +4,7 @@ import {MAX_CART_LINES, MAX_QUANTITY, cartTotal, formatMoney} from '../../lib/di
 import styles from './diner.module.css'
 
 export default function CartView({
-  lines, items, currency, placing, error, onQuantity, onRemove, onSubmit, onBrowse
+  lines, items, currency, placing, offline, error, onQuantity, onRemove, onSubmit, onBrowse
 }) {
   if (lines.length === 0) {
     return (
@@ -72,7 +72,7 @@ export default function CartView({
         An order can have at most {MAX_CART_LINES} different items.</p>}
 
       <button type="button" className={`${styles.primary} ${styles.wide}`}
-        disabled={placing || unavailable.length > 0 || tooMany} onClick={onSubmit}>
+        disabled={offline || placing || unavailable.length > 0 || tooMany} onClick={onSubmit}>
         {placing ? 'Sending…' : 'Send order to the kitchen'}
       </button>
     </div>

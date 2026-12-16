@@ -1,4 +1,5 @@
 import {Router} from 'express'
+import {withTable} from '../data/tables.js'
 import {getOrderById, getOrderHistory, markOrderServed, updateOrderItemStatus} from '../data/orders.js'
 import {requireRole} from '../middleware/auth.js'
 import {ForbiddenError} from '../utils/validation.js'
@@ -31,13 +32,15 @@ router.patch(
       if (existing.restaurantId !== req.session.user.restaurantId) {
         throw new ForbiddenError('Order belongs to another restaurant')
       }
-      const order = await updateOrderItemStatus(
-        req.params.id,
-        req.params.itemId,
-        req.body?.status
-      )
-      req.app.get('events').orderUpdated(order)
-      res.json({order})
+      await withTable(existing.tableId, async () => {
+        const order = await updateOrderItemStatus(
+          req.params.id,
+          req.params.itemId,
+          req.body?.status
+        )
+        req.app.get('events').orderUpdated(order)
+        res.json({order})
+      })
     }
     catch (error) {
       next(error)
@@ -51,9 +54,11 @@ router.patch('/:id/served', requireRole('server', 'manager'), async (req, res, n
     if (existing.restaurantId !== req.session.user.restaurantId) {
       throw new ForbiddenError('Order belongs to another restaurant')
     }
-    const order = await markOrderServed(req.params.id)
-    req.app.get('events').orderUpdated(order)
-    res.json({order})
+    await withTable(existing.tableId, async () => {
+      const order = await markOrderServed(req.params.id)
+      req.app.get('events').orderUpdated(order)
+      res.json({order})
+    })
   }
   catch (error) {
     next(error)
