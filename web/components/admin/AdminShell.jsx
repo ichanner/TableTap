@@ -5,7 +5,7 @@ import {usePathname} from 'next/navigation'
 import {useSocket} from '../../hooks/useSocket'
 import {logout} from '../../lib/api'
 import ConnectionStatus from '../ConnectionStatus'
-import SocketProvider from '../SocketProvider'
+import StaffSession from '../StaffSession'
 import styles from './admin.module.css'
 
 const NAV_ITEMS = [
@@ -18,30 +18,7 @@ const NAV_ITEMS = [
 
 function AdminInner({title, children}) {
   const pathname = usePathname()
-  const {user, status} = useSocket()
-
-  if (status === 'signed-out') {
-    return (
-      <main className={styles.page}>
-        <h1>Manager sign in required</h1>
-        <p className={styles.meta}>Please sign in with a manager account to access the dashboard.</p>
-        <p><Link href="/login">Go to staff login</Link></p>
-      </main>
-    )
-  }
-
-  if (user && user.role !== 'manager') {
-    return (
-      <main className={styles.page}>
-        <h1>Access restricted</h1>
-        <p className={styles.meta}>Only manager accounts can open the admin dashboard.</p>
-        <div className={styles.actions}>
-          <Link href="/floor" className={styles.btn}>Floor View</Link>
-          <button type="button" className={styles.btn} onClick={logout}>Sign out</button>
-        </div>
-      </main>
-    )
-  }
+  const {user} = useSocket()
 
   return (
     <main className={styles.page}>
@@ -81,8 +58,8 @@ function AdminInner({title, children}) {
 
 export default function AdminShell({title, children}) {
   return (
-    <SocketProvider type="staff">
+    <StaffSession roles={['manager']}>
       <AdminInner title={title}>{children}</AdminInner>
-    </SocketProvider>
+    </StaffSession>
   )
 }

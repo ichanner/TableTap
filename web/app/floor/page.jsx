@@ -1,4 +1,4 @@
-import SocketProvider from '../../components/SocketProvider'
+import StaffSession from '../../components/StaffSession'
 import FloorBoard from '../../components/floor/FloorBoard'
 
 export const metadata = {
@@ -7,8 +7,8 @@ export const metadata = {
 
 export default function FloorPage() {
   return (
-    <SocketProvider type="staff">
+    <StaffSession roles={['server', 'manager']}>
       <FloorBoard />
-    </SocketProvider>
+    </StaffSession>
   )
 }
