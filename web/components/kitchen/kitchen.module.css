@@ -1,0 +1,115 @@
+.page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px 16px 48px
+}
+
+.header, .actions, .ticketHead, .itemAction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px
+}
+
+.header {
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 16px;
+  margin-bottom: 16px
+}
+
+.header h1, .ticket h2 {
+  margin: 0
+}
+
+.page button, .actions a {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+  cursor: pointer
+}
+
+.page button:disabled {
+  opacity: .55;
+  cursor: wait
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin-top: 16px
+}
+
+.ticket {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere
+}
+
+.ticket h2 {
+  font-size: 1.2rem
+}
+
+.meta {
+  color: var(--color-muted);
+  font-size: .9rem
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0
+}
+
+.items li {
+  border-top: 1px solid var(--color-border);
+  padding: 12px 0
+}
+
+.notes {
+  background: #fff1d6;
+  padding: 8px;
+  white-space: pre-wrap
+}
+
+.error {
+  color: var(--color-danger)
+}
+
+.availability {
+  margin-top: 32px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px
+}
+
+.menu {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 8px
+}
+
+.menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px
+}
+
+.menu small {
+  display: block;
+  color: var(--color-muted);
+  margin-top: 4px
+}
