@@ -81,3 +81,35 @@
 .error {
   color: var(--color-danger)
 }
+
+.availability {
+  margin-top: 32px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px
+}
+
+.menu {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 8px
+}
+
+.menu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px
+}
+
+.menu small {
+  display: block;
+  color: var(--color-muted);
+  margin-top: 4px
+}

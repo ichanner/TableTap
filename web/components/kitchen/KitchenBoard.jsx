@@ -5,6 +5,7 @@ import {useCallback, useEffect, useRef, useState} from 'react'
 import {api, logout} from '../../lib/api'
 import {useSocket, useSocketEvent, useSocketRefresh} from '../../hooks/useSocket'
 import ConnectionStatus from '../ConnectionStatus'
+import Availability from './Availability'
 import styles from './kitchen.module.css'
 
 const nextStatus = {received: 'preparing', preparing: 'ready'}
@@ -157,6 +158,7 @@ export default function KitchenBoard() {
           )
         })}
       </section>
+      <Availability />
     </main>
   )
 }
