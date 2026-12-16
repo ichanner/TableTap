@@ -32,6 +32,7 @@ function AdminInner({title, children}) {
         <div className={styles.actions}>
           <ConnectionStatus />
           <Link href="/floor" className={styles.btn}>Floor View</Link>
+          <Link href="/kitchen" className={styles.btn}>Kitchen</Link>
           <button type="button" className={styles.btn} onClick={logout}>Sign out</button>
         </div>
       </header>

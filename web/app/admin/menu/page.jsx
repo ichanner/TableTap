@@ -18,12 +18,14 @@ function MenuManagerContent() {
 
   const [catName, setCatName] = useState('')
   const [catOrder, setCatOrder] = useState('1')
+  const [editingCategory, setEditingCategory] = useState(null)
 
   const [itemName, setItemName] = useState('')
   const [itemCategoryId, setItemCategoryId] = useState('')
   const [itemPrice, setItemPrice] = useState('12.00')
   const [itemDesc, setItemDesc] = useState('')
   const [itemTags, setItemTags] = useState('')
+  const [editingItem, setEditingItem] = useState(null)
 
   const loadMenu = useCallback(async () => {
     if (!user) return
@@ -55,11 +57,12 @@ function MenuManagerContent() {
     setBusy(true)
     setError('')
     try {
-      await api('/api/categories', {
-        method: 'POST',
+      await api(editingCategory ? `/api/categories/${editingCategory}` : '/api/categories', {
+        method: editingCategory ? 'PATCH' : 'POST',
         body: {name: catName, sortOrder: Number(catOrder) || 0}
       })
       setCatName('')
+      setEditingCategory(null)
       await loadMenu()
     } catch (err) {
       setError(err.message || 'Could not create category')
@@ -96,8 +99,8 @@ function MenuManagerContent() {
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean)
-      await api('/api/menu-items', {
-        method: 'POST',
+      await api(editingItem ? `/api/menu-items/${editingItem}` : '/api/menu-items', {
+        method: editingItem ? 'PATCH' : 'POST',
         body: {
           categoryId: itemCategoryId,
           name: itemName,
@@ -109,6 +112,7 @@ function MenuManagerContent() {
       setItemName('')
       setItemDesc('')
       setItemTags('')
+      setEditingItem(null)
       await loadMenu()
     } catch (err) {
       setError(err.message || 'Could not create menu item')
@@ -194,8 +198,10 @@ function MenuManagerContent() {
             />
           </div>
           <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy}>
-            Add Category
+            {editingCategory ? 'Save Category' : 'Add Category'}
           </button>
+          {editingCategory && <button type="button" className={styles.btn} disabled={busy}
+            onClick={() => { setEditingCategory(null); setCatName('') }}>Cancel</button>}
         </form>
 
         {categories.length > 0 && (
@@ -203,6 +209,11 @@ function MenuManagerContent() {
             {categories.map((cat) => (
               <span key={cat._id} className={styles.btn}>
                 {cat.name} (#{cat.sortOrder})
+                <button type="button" className={styles.btn} disabled={busy} onClick={() => {
+                  setEditingCategory(cat._id)
+                  setCatName(cat.name)
+                  setCatOrder(String(cat.sortOrder))
+                }}>Edit</button>
                 <button
                   type="button"
                   onClick={() => handleDeleteCategory(cat)}
@@ -218,7 +229,7 @@ function MenuManagerContent() {
       </section>
 
       <section className={styles.panel}>
-        <h2 className={styles.panelTitle}>Add Menu Item</h2>
+        <h2 className={styles.panelTitle}>{editingItem ? 'Edit Menu Item' : 'Add Menu Item'}</h2>
         <form onSubmit={handleAddItem} className={styles.formRow}>
           <div className={styles.field}>
             <label htmlFor="item-name">Item Name</label>
@@ -277,8 +288,14 @@ function MenuManagerContent() {
             />
           </div>
           <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy || !categories.length}>
-            Add Item
+            {editingItem ? 'Save Item' : 'Add Item'}
           </button>
+          {editingItem && <button type="button" className={styles.btn} disabled={busy} onClick={() => {
+            setEditingItem(null)
+            setItemName('')
+            setItemDesc('')
+            setItemTags('')
+          }}>Cancel</button>}
         </form>
       </section>
 
@@ -322,6 +339,15 @@ function MenuManagerContent() {
                     <td>{item.isAvailable ? 'Available' : 'Sold out'}</td>
                     <td>
                       <div className={styles.actions}>
+                        <button type="button" className={styles.btn} disabled={busy} onClick={() => {
+                          setEditingItem(item._id)
+                          setItemName(item.name)
+                          setItemCategoryId(item.categoryId)
+                          setItemPrice((item.price / 100).toFixed(2))
+                          setItemDesc(item.description || '')
+                          setItemTags((item.dietaryTags || []).join(', '))
+                          document.getElementById('item-name')?.focus()
+                        }}>Edit</button>
                         <button
                           type="button"
                           className={styles.btn}
