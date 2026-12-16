@@ -47,6 +47,7 @@ const seedHistoricalOrders = async (restaurant, seededTables, seededItems) => {
       const createdAt = new Date(now);
       createdAt.setUTCDate(now.getUTCDate() - daysAgo);
       createdAt.setUTCHours(peakHours[(daysAgo + j) % peakHours.length], (j * 17) % 60, 0, 0);
+      if (createdAt > now) createdAt.setTime(now.getTime() - (j + 1) * 60 * 60 * 1000)
 
       historicalDocs.push({
         restaurantId: ObjectId.createFromHexString(restaurant._id),
@@ -96,6 +97,8 @@ const runSeed = async () => {
   const existingCount = await (await restaurants()).countDocuments();
   if (existingCount > 0 && process.env.SEED_FORCE !== '1') {
     console.log('Database already seeded. Set SEED_FORCE=1 to wipe and reseed.');
+    const table = await (await tables()).findOne({tableNumber: 'T1'})
+    if (table) console.log(`Sample diner URL for T1: ${config.publicWebUrl}/t/${table.token}`)
     return;
   }
 
