@@ -286,7 +286,7 @@ export const updateOrderItemStatus = async (orderId, itemId, newStatus) => {
 
   const nextOrderStatus = deriveOrderStatus(updatedItems, existing.status);
   const updated = await col.findOneAndUpdate(
-    {_id: orderObjId},
+    {_id: orderObjId, items: existing.items, status: existing.status},
     {
       $set: {
         items: updatedItems,
@@ -296,6 +296,10 @@ export const updateOrderItemStatus = async (orderId, itemId, newStatus) => {
     },
     {returnDocument: 'after'}
   );
+
+  if (!updated) {
+    throw new BadInputError('This ticket changed. Refresh and try again.')
+  }
 
   if (nextOrderStatus === 'served') {
     await listRemove(kitchenQueueKey(existing.restaurantId.toString()), orderObjId.toString());

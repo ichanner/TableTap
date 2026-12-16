@@ -2,6 +2,7 @@ import {Router} from 'express'
 import QRCode from 'qrcode'
 import {config} from '../config/settings.js'
 import {closeTableOrders} from '../data/orders.js'
+import {acknowledgeServiceRequest, getOpenServiceRequests} from '../data/serviceRequests.js'
 import {
   createTable,
   deleteTable,
@@ -74,6 +75,11 @@ router.patch('/:id/close', requireRole('server', 'manager'), async (req, res, ne
       throw new ForbiddenError('Table belongs to another restaurant')
     }
     const {closedCount} = await closeTableOrders(req.params.id)
+    const requests = await getOpenServiceRequests(table.restaurantId)
+    for (const request of requests.filter(request => request.tableId === table._id)) {
+      const acknowledged = await acknowledgeServiceRequest(request._id)
+      req.app.get('events').serviceAck(acknowledged)
+    }
     req.app.get('events').tableClosed(table.restaurantId, table._id, closedCount)
     res.json({
       tableId: table._id,
